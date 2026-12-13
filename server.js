@@ -1,6 +1,7 @@
 // FreeNexaNode: NexaCloud 免费容器上的 VLESS+WS 节点。
 // Node 外壳只做三件事:发订阅、转发 WebSocket 给本机 Xray、守护 Xray 进程。
 const http = require('http');
+try { require('./monitor'); } catch (e) { console.error('monitor  load failed', e.message); }
 const net = require('net');
 const fs = require('fs');
 const os = require('os');
@@ -34,7 +35,7 @@ function writeConfig() {
         wsSettings: { path: WS_PATH, maxEarlyData: EARLY_DATA, earlyDataHeaderName: 'Sec-WebSocket-Protocol' },
       },
       sniffing: { enabled: true, destOverride: ['http', 'tls'] },
-    }, {
+      }, {
       // XHTTP 入站:普通 HTTP 请求形态,绕开平台反代对 WebSocket 的限制
       listen: '127.0.0.1',
       port: XHTTP_PORT,
@@ -199,9 +200,16 @@ const server = http.createServer((req, res) => {
   const host = (req.headers.host || 'localhost').split(':')[0];
   const url = new URL(req.url, 'http://localhost');
   if (url.pathname === '/healthz') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    return res.end('ok');
-  }
+    const alive = xrayProc ? xrayProc.exitCode === null : false;
+    if (alive === false) { res.writeHead(503, { 'Content-Type': 'text/plain' }); return res.end('xray down'); }
+    const probe = net.connect(XHTTP_PORT, '127.0.0.1');
+    probe.setTimeout(2000);
+    const fail = function () { probe.destroy(); if (res.headersSent === false) { res.writeHead(503, { 'Content-Type': 'text/plain' }); res.end('xray unreachable'); } };
+    probe.on('connect', function () { probe.destroy(); res.writeHead(200, { 'Content-Type': 'text/plain' }); res.end('ok'); });
+    probe.on('timeout', fail);
+    probe.on('error', fail);
+    return;
+    }
   if (url.pathname === `/${UUID}/sub`) {
     const nodes = buildNodes(host);
     const target = (url.searchParams.get('target') || '').toLowerCase();
