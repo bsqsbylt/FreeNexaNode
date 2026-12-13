@@ -49,7 +49,7 @@ function writeConfig() {
     outbounds: [{ protocol: 'freedom', tag: 'direct' }],
   };
   const file = path.join(os.tmpdir(), 'freenexanode-config.json');
-  fs.writeFileSync(file, JSON.stringify(config, null, 2));
+  fs.writeFileSync(file, JSON.stringify(config, null, 2), { mode: 0o600 });
   return file;
 }
 
@@ -81,22 +81,13 @@ const DEFAULT_YX = [
   '104.16.123.96:443', '104.17.209.21:443', '104.18.32.7:443', '104.19.45.10:443',
   '104.20.18.5:443', '104.21.64.1:443', '104.24.112.9:443', '104.25.80.3:443',
   '104.26.10.8:443', '104.27.200.4:443', '172.64.155.209:443', '172.66.40.12:443',
-  '162.159.38.1:443', '162.159.44.1:443', '198.41.208.1:443', '104.16.80.1:8443',
-  '104.17.100.1:8443', '104.18.200.1:8443', '104.19.120.1:2053', '104.20.90.1:2053',
-  '104.21.30.1:2053', '104.24.60.1:2083', '104.25.140.1:2083', '104.26.50.1:2083',
-  '104.27.90.1:2087', '172.64.80.1:2087', '172.66.120.1:2087', '162.159.60.1:2096',
-  '162.159.80.1:2096', '198.41.220.1:2096', '104.16.200.1:2053', '104.18.90.1:2087',
-  '104.19.200.1:8443', '104.21.150.1:2083', '172.64.200.1:2053', '172.66.200.1:2096',
-  'cf.090227.xyz:443', 'cf.877774.xyz:443', 'cf.515188.xyz:443', 'cf.345673.xyz:443',
-  'cdn.2020111.xyz:443', 'www.visa.com.sg:443', 'www.shopify.com:443', 'www.udemy.com:443',
-  'cloudflare.seeck.cn:443', 'ctcc.cloudflare.seeck.cn:443', 'cmcc.cloudflare.seeck.cn:443',
-  'cucc.cloudflare.seeck.cn:443', 'shopify.com:443', 'nexusmods.com:443', 'store.ubi.com:443',
-  'hk443.018881.xyz:443', 'jp443.018881.xyz:443',
-];
+  '162.159.38.1:443', '162.159.44.1:443', '198.41.208.1:443',
+  '104.16.80.1:8443', '104.19.120.1:2053', '104.24.60.1:2083',
+  ];
 function buildNodes(host) {
   const nodes = [
     { name: 'FreeNexaNode-XHTTP', server: host, port: 443, transport: 'xhttp' },
-    { name: 'FreeNexaNode-WS', server: host, port: 443, transport: 'ws' },
+    { name: 'FreeNexaNode-WS-备用', server: host, port: 443, transport: 'ws' },
   ];
   const yxList = (process.env.YX || '').trim()
     ? process.env.YX.split(',').map((s) => s.trim()).filter(Boolean)
@@ -145,7 +136,7 @@ proxies:
 ${proxies}
 proxy-groups:
   - {name: 节点选择, type: select, proxies: [自动选择, ${names}]}
-  - {name: 自动选择, type: url-test, url: 'https://www.gstatic.com/generate_204', interval: 300, tolerance: 50, proxies: [${names}]}
+  - {name: 自动选择, type: url-test, url: 'https://www.gstatic.com/generate_204', interval: 1800, lazy: true, tolerance: 50, proxies: [${names}]}
 rules:
   - GEOIP,LAN,DIRECT,no-resolve
   - GEOSITE,cn,DIRECT
@@ -214,14 +205,11 @@ const server = http.createServer((req, res) => {
   if (url.pathname === `/${UUID}/sub`) {
     const nodes = buildNodes(host);
     const target = (url.searchParams.get('target') || '').toLowerCase();
-    const headers = { 'cache-control': 'no-store', 'profile-update-interval': '6' };
+    const headers = { 'cache-control': 'no-store', 'profile-update-interval': '6', 'x-robots-tag': 'noindex' };
     let body;
     if (['clash', 'clashmeta', 'mihomo', 'stash'].includes(target)) {
       headers['Content-Type'] = 'text/yaml; charset=utf-8';
       body = clashConfig(nodes, host);
-    } else if (['singbox', 'sing-box'].includes(target)) {
-      headers['Content-Type'] = 'application/json; charset=utf-8';
-      body = singboxConfig(nodes, host);
     } else {
       headers['Content-Type'] = 'text/plain; charset=utf-8';
       body = Buffer.from(nodes.map((n) => vlessLink(n, host)).join('\n')).toString('base64');
@@ -237,9 +225,7 @@ const server = http.createServer((req, res) => {
       base, '',
       'Clash / mihomo 订阅:',
       `${base}?target=clash`, '',
-      'sing-box 订阅:',
-      `${base}?target=singbox`, '',
-      `订阅里共 ${buildNodes(host).length} 个节点。`,
+     `订阅里共 ${buildNodes(host).length} 个节点。`,
     ].join('\n'));
   }
   if (url.pathname.startsWith(XHTTP_PATH)) {
